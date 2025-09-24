@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter
+from fastapi import FastAPI, APIRouter, HTTPException
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -6,9 +6,10 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel, Field
-from typing import List
+from typing import List, Optional, Literal
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
+from bson import ObjectId
 
 
 ROOT_DIR = Path(__file__).parent
@@ -26,11 +27,81 @@ app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
 
-# Define Models
+# Helper function to convert ObjectId to string
+def serialize_doc(doc):
+    if doc is None:
+        return None
+    if "_id" in doc:
+        doc["_id"] = str(doc["_id"])
+    return doc
+
+# Baby Tracking Models
+class FeedingRecord(BaseModel):
+    id: Optional[str] = Field(default_factory=lambda: str(uuid.uuid4()))
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    type: Literal["breast_left", "breast_right", "bottle"]
+    duration: int  # in minutes
+    amount: Optional[int] = None  # in ml for bottles
+    notes: Optional[str] = None
+    baby_id: str = "default"
+
+class FeedingCreate(BaseModel):
+    type: Literal["breast_left", "breast_right", "bottle"]
+    duration: int
+    amount: Optional[int] = None
+    notes: Optional[str] = None
+    timestamp: Optional[datetime] = None
+
+class DiaperRecord(BaseModel):
+    id: Optional[str] = Field(default_factory=lambda: str(uuid.uuid4()))
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    type: Literal["wet", "dirty", "both"]
+    notes: Optional[str] = None
+    baby_id: str = "default"
+
+class DiaperCreate(BaseModel):
+    type: Literal["wet", "dirty", "both"]
+    notes: Optional[str] = None
+    timestamp: Optional[datetime] = None
+
+class SleepRecord(BaseModel):
+    id: Optional[str] = Field(default_factory=lambda: str(uuid.uuid4()))
+    start_time: datetime
+    end_time: Optional[datetime] = None
+    duration: Optional[int] = None  # in minutes
+    quality: Optional[Literal["poor", "fair", "good", "excellent"]] = None
+    notes: Optional[str] = None
+    baby_id: str = "default"
+
+class SleepCreate(BaseModel):
+    start_time: Optional[datetime] = None
+    end_time: Optional[datetime] = None
+    quality: Optional[Literal["poor", "fair", "good", "excellent"]] = None
+    notes: Optional[str] = None
+
+class HealthRecord(BaseModel):
+    id: Optional[str] = Field(default_factory=lambda: str(uuid.uuid4()))
+    type: Literal["vaccine", "medication", "vitamin", "appointment"]
+    title: str
+    scheduled_date: datetime
+    completed_date: Optional[datetime] = None
+    dosage: Optional[str] = None
+    notes: Optional[str] = None
+    is_completed: bool = False
+    baby_id: str = "default"
+
+class HealthCreate(BaseModel):
+    type: Literal["vaccine", "medication", "vitamin", "appointment"]
+    title: str
+    scheduled_date: datetime
+    dosage: Optional[str] = None
+    notes: Optional[str] = None
+
+# Legacy models for backward compatibility
 class StatusCheck(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     client_name: str
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 class StatusCheckCreate(BaseModel):
     client_name: str
